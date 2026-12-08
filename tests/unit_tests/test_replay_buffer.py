@@ -6,6 +6,7 @@
 
 """Test for data/replay_buffer.py"""
 
+from collections import deque
 from dataclasses import dataclass
 
 import pytest
@@ -152,3 +153,33 @@ class TestReplayBuffer:
         values = local_rb._collect([1, 3])
         assert values == [2, 4]
         assert local_rb.buffer[0] == 1
+
+    @pytest.mark.asyncio
+    async def test_max_buffer_size_kept_after_eviction(self) -> None:
+        """max_buffer_size must still bound the buffer after sample()/evict() rebuild it."""
+        local_rb = ReplayBuffer(batch_size=1, max_buffer_size=3, max_resample_count=10)
+        await local_rb.setup._method(local_rb)
+        for _ in range(3):
+            await local_rb.add._method(local_rb, TestEpisode(policy_version=0))
+
+        # sample() runs eviction, which rebuilds the underlying deque
+        await local_rb.sample._method(local_rb, curr_policy_version=0)
+        await local_rb.evict._method(local_rb, curr_policy_version=0)
+        assert local_rb.buffer.maxlen == 3
+
+        for _ in range(10):
+            await local_rb.add._method(local_rb, TestEpisode(policy_version=1))
+        assert len(local_rb.buffer) == 3
+        # the oldest entries are the ones dropped
+        assert all(entry.data.policy_version == 1 for entry in local_rb.buffer)
+
+    @pytest.mark.asyncio
+    async def test_max_buffer_size_kept_after_load_state_dict(self) -> None:
+        local_rb = ReplayBuffer(batch_size=1, max_buffer_size=2)
+        await local_rb.setup._method(local_rb)
+        state = await local_rb.state_dict._method(local_rb)
+        state["buffer"] = deque(state["buffer"])  # e.g. a checkpoint without maxlen
+        await local_rb.load_state_dict._method(local_rb, state)
+        for _ in range(5):
+            await local_rb.add._method(local_rb, TestEpisode(policy_version=0))
+        assert len(local_rb.buffer) == 2

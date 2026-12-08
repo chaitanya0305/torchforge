@@ -157,7 +157,9 @@ class ReplayBuffer(ForgeActor):
             self.max_resample_count + 1,
             self.max_policy_age,
         )
-        self.buffer = deque(self._collect(indices))
+        # Rebuild with the configured maxlen: a bare deque(...) would drop it and
+        # silently turn the buffer into an unbounded one after the first eviction.
+        self.buffer = deque(self._collect(indices), maxlen=self.max_buffer_size)
 
         evicted_count = buffer_len_before_evict - len(self.buffer)
         record_metric("buffer/evict/sum_episodes_evicted", evicted_count, Reduce.SUM)
@@ -218,5 +220,6 @@ class ReplayBuffer(ForgeActor):
 
     @endpoint
     async def load_state_dict(self, state_dict: dict[str, Any]) -> None:
-        self.buffer = state_dict["buffer"]
+        # Re-apply the configured maxlen in case the saved deque lost it.
+        self.buffer = deque(state_dict["buffer"], maxlen=self.max_buffer_size)
         random.setstate(state_dict["rng_state"])
