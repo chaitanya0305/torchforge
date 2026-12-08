@@ -307,9 +307,14 @@ class HuggingFaceModelTokenizer(ModelTokenizer):
                 for m in messages[: i + 1]
             ]
 
+            # Only ask the chat template for a generation prompt (e.g. a trailing
+            # "<|im_start|>assistant\n") when the conversation still waits for an
+            # assistant reply. After a finished assistant turn (the SFT case) the
+            # header would be appended to the sequence and trained on as target.
+            is_last = i == len(messages) - 1
             rendered = self.render_template(
                 current_messages,
-                add_eos=add_eos if i == len(messages) - 1 else False,
+                add_eos=add_eos and is_last and message.role != "assistant",
             )
 
             current_tokens = self.base_tokenizer.encode(
